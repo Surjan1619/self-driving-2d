@@ -282,3 +282,48 @@ The highest speed with zero frames off the line is **8**. The car's tightest tur
 
 ### Extra experiment: TURN_RATE = 10
 With TURN_RATE 10 the car can turn 2.5 times more sharply, so it stays on the line at much higher speeds: 3 laps at speed 20 with zero frames off the line (20 ÷ 0.175 ≈ 115 px). When I let it drive at speed 20 for 2 minutes it was still off the line for about 2000 frames (≈ 28 % of the time). The downside is that the car wobbles more, it is almost impossible to drive by hand, and a real car cannot turn its wheels that fast. So I kept TURN_RATE = 4.
+
+## Step 10 · Measure and improve
+
+### Wobble meter
+Every frame the code adds how much the steering jumped since the last frame (`abs(steer - prev_steer)`). The screen shows this sum divided by the number of frames: the average jump per frame. It is always between 0 and 2 (the biggest jump is from −1 to +1). Lower wobble means smoother steering. The meter starts again whenever I change a setting (R, A, B, 1–5, Up, Down), so every number belongs to one experiment only.
+
+### Challenge A · Smooth steering with proportional control
+The new brain uses 5 sensors (`[-40, -20, 0, 20, 40]`). The error is the average angle of the sensors that see the line (negative = line on the left), and the steering is `steer = KP * error`, limited to −1…+1. The B key switches between the bang-bang brain and the smooth brain.
+
+**Bang-bang vs smooth at speed 4 (3 laps):**
+
+| Brain | Frames off line | Wobble |
+|---|---|---|
+| Bang-bang | 0 | 0.610 |
+| Smooth, KP = 0.05 | 0 | 0.195 |
+
+The smooth brain is about **3 times smoother** and still never leaves the line.
+
+**Tuning KP (3 laps each, reset between runs):**
+
+| KP | Speed 5: frames off line | Speed 5: wobble | Speed 8: frames off line | Speed 8: wobble |
+|---|---|---|---|---|
+| 0.01 | 774 | 0.008 | 886 | 0.007 |
+| 0.03 | 0 | 0.105 | 121 | 0.045 |
+| 0.05 | 0 | 0.213 | 0 | 0.190 |
+| 0.08 | 0 | 0.358 | 0 | 0.300 |
+| 0.15 | 0 | 0.444 | 0 | 0.407 |
+
+**What KP does.** KP decides how strongly the car reacts to the error.
+
+- **Small KP (0.01):** the steering is lazy. Even when the line is at the far sensor (error = 40), the steer is only 0.01 × 40 = 0.4, so the car turns in a curve that is too wide and cannot follow the bends. At speeds 5 and 8 it left the line, and the faster it drives, the worse it gets.
+- **Large KP (0.1 and more):** the smallest error the sensors can give is 10, and 0.1 × 10 = 1.0 is already full steer. So every error gives full steer and the smooth brain turns back into bang-bang. That is why KP 0.1, 0.15 and 0.5 gave exactly the same numbers. The car stays on the line, but the steering jumps from side to side (wobble 0.44 at speed 5).
+- **My choice: KP = 0.05.** It is the smallest value with 0 frames off line at both speeds, and the highest speed it can drive without leaving the line is 8, the same as KP 0.07. Its wobble (0.19 at speed 8) is lower than with 0.07 (0.25) or 0.1 (0.41). The steering is strong enough for the bends but does not jerk from side to side.
+
+Note: with 5 sensors the bang-bang wobble went up from 0.374 (Step 9, sensors at ±30°) to 0.610. Bang-bang only reads the two outer sensors. At ±40° they are 32 px apart, wider than the 30 px line, so they can never both see the line, and bang-bang never chooses "straight".
+
+### Challenge B · Fail safely when the line is lost
+**What the code does.** The brain remembers its last steering value (`last_steer`), not which sensor saw the line. When no sensor sees the line, it keeps steering the same way as before: if the line was last on the right, the steering was positive, so the car keeps turning right until a sensor finds the line again. If the line is not found within 30 frames in a row (half a second), the car stops (speed 0, steering 0) and shows **LINE LOST: STOPPED**, so a human can take over (press A to drive by hand, or R to reset).
+
+**How I tested it.** I drove the car by hand into the middle of the oval, where no sensor can see the line, and switched on the autopilot: after 30 frames it stopped and showed the warning. It also stops on its own at high speed: at speed 12 and more the car flies off a bend, cannot find the line for 30 frames and stops (at speed 10 it loses the line for at most 10 frames and gets back).
+
+**Link to Step 5.** In the Williston crash the Tesla did not recognise the truck, but it did not slow down or stop: it carried on as if everything was fine. My car does the opposite: when it cannot see the line, it does not drive on blindly but stops and asks a human to take over. This copies what real self-driving cars should do in a situation they do not understand, and it is a simple version of my recommendation from Step 5: when the system is unsure, the safest choice is to pull over and stop.
+
+### Challenge D · Lap timer
+The finish line is a yellow stripe at x = 450 on the top of the oval, where the car starts. Every frame the code compares the car's x before and after it moves: if it was left of 450 before the step and on or past 450 after it (and it is in the top half of the screen), the car has just crossed the finish line. Then the time since the last crossing becomes the lap time, the lap counter goes up by 1, and the timer starts again for the next lap. The best lap is the fastest one: if the new lap time is lower than the best so far, it becomes the new best. The screen shows the number of laps and the current, last and best lap times.
