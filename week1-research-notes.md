@@ -128,6 +128,50 @@ At Level 3 the car drives itself, so the person is allowed to stop watching the 
 
 ---
 
+## Step 4 · Teardown: Waymo
+
+### Basics
+Waymo started in 2009 as the Google Self-Driving Car Project, when Google's founders challenged a small team to drive ten 100-mile routes with no human help ([Waymo blog](https://waymo.com/blog/2020/04/in-the-drivers-seat-1000-mile-challenge/)). In 2016 it became a separate company, Waymo, which is part of Alphabet, Google's parent company ([Waymo: Dmitri Dolgov](https://waymo.com/company/dmitri-dolgov/), [Waymo FAQ](https://waymo.com/faq/)). Its product is a robotaxi service (Waymo One): you order a ride in an app and nobody sits in the driver's seat. The whole system (sensors, computer and software) is called the Waymo Driver. It is **SAE Level 4**: it drives completely by itself, but only inside the areas Waymo has mapped and tested (see Step 3).
+
+### Hardware
+The 6th-generation Waymo Driver uses **13 cameras, 4 lidars and 6 radars**, plus external microphones to hear sirens. The 5th generation had 29 cameras and 5 lidars, so the new one has about 42 % fewer sensors, but each is better (17-megapixel cameras, lidar and radar that work better in rain and snow), which makes the car cheaper without making it less safe ([Waymo blog 2024](https://waymo.com/blog/2024/08/meet-the-6th-generation-waymo-driver/), [Waymo blog 2026](https://waymo.com/blog/2026/02/ro-on-6th-gen-waymo-driver)). Every zone around the car is still seen by at least two sensors (see the labelled photo in Step 2).
+
+The computer sits in the trunk. It uses Waymo's own 5 nm chips with more than 1,000 trillion operations per second for machine learning, and it is cooled by the car's liquid cooling system. There are **two independent computers** running in parallel: if one fails, the other brings the car to a safe stop ([Waymo blog 2026](https://waymo.com/blog/2026/08/look-under-our-trunk/)). This is the same idea as my Challenge B: when something goes wrong, stop safely instead of driving on blindly.
+
+### The loop
+The block diagram is the "How Waymo drives" picture in Step 2. Mapped onto the loop:
+
+```
+ SENSE                 PERCEIVE                       PLAN                              ACT
+ 13 cameras     →  "Where am I?"  (localization)  →  "What will they do?" (prediction) →  steering
+ 4 lidars           "What is around me?"             "What should I do?"  (planning)      throttle
+ 6 radars            (perception)                                                         brakes
+ microphones     Sensor Fusion Encoder              Driving VLM + world decoder
+```
+
+My Week 2 car has the same loop in a tiny form: `read_sensors()` is SENSE, `smooth_brain()` is PERCEIVE and PLAN together, `car.move()` is ACT. It does not need localization (there is only one track) and it does not predict anything.
+
+### Design style
+Waymo is a **hybrid, closer to modular**. Its Waymo Foundation Model has separate parts with different jobs, in a "think fast, think slow" design: a **Sensor Fusion Encoder** combines cameras, lidar and radar over time and reacts quickly, and a **Driving VLM** (a vision-language model) reasons about rare situations, for example a burning car on the road, where it can tell the car to turn around or take another route ([Waymo blog 2025](https://waymo.com/blog/2025/12/demonstrably-safe-ai-for-autonomous-driving)). So it uses large neural networks, but not one single network from camera to steering wheel.
+
+Waymo also researches a fully end-to-end model, **EMMA**, built on Google Gemini, which turns camera images directly into a driving path. But Waymo itself writes that EMMA can process only a few image frames, does not use lidar or radar and needs a lot of computing power, so it is research, not what drives the robotaxis ([Waymo blog 2024](https://waymo.com/blog/2024/10/introducing-emma/), [EMMA paper](https://arxiv.org/abs/2410.23262)).
+
+### Where it can drive (operational design domain)
+Waymo drives only inside geofenced areas of cities it has mapped: Phoenix, the San Francisco Bay Area and Los Angeles first, later Austin, Atlanta and Miami, and in 2026 also Dallas, Houston, San Antonio, Orlando, Nashville and San Diego, with London and Tokyo planned ([9to5Google 2026](https://9to5google.com/2026/02/24/waymo-new-cities-features/)). It mostly drives on city streets; freeway rides started in November 2025, only in the San Francisco Bay Area, Phoenix and Los Angeles ([Waymo blog 2025](https://waymo.com/blog/2025/11/taking-riders-further-safely-with-freeways), [TechCrunch](https://techcrunch.com/2025/11/12/waymo-robotaxis-are-now-giving-rides-on-freeways-in-these-3-cities)). The 6th generation is designed for rain and snow, but after a car drove into a flooded road in 2026, Waymo tightened its weather limits ([Electrek](https://electrek.co/2026/05/waymo-recalls-3791-robotaxis/)). Because it cannot leave its prepared areas, it is Level 4 and not Level 5.
+
+### Code
+Waymo's code is closed, so here are three things the company has published about how it works:
+1. **The 6th-generation hardware:** which sensors it uses, how many, and why fewer, better sensors are enough ([Waymo blog 2024](https://waymo.com/blog/2024/08/meet-the-6th-generation-waymo-driver/)).
+2. **The AI architecture:** the Waymo Foundation Model with its fast Sensor Fusion Encoder and slow Driving VLM, also used in its simulator and to judge its own driving ([Waymo blog 2025](https://waymo.com/blog/2025/12/demonstrably-safe-ai-for-autonomous-driving)).
+3. **The onboard computer:** its own chips, more than 1,000 TOPS, and two redundant computers ([Waymo blog 2026](https://waymo.com/blog/2026/08/look-under-our-trunk/)).
+
+### Judgement
+**Does very well: safety.** Waymo reports about 82 % fewer injury crashes and over 90 % fewer serious-injury crashes than human drivers over the same distance in the same cities, after more than 270 million miles with no driver ([Waymo Safety Impact](https://www.waymo.com/safety/impact)). These are Waymo's own numbers, but an independent study by IIHS also found 68 % fewer police-reported crashes than human drivers ([IIHS](https://www.iihs.org/api/datastoredocument/bibliography/2374)).
+
+**Weakness: rare, unusual situations.** In 2025 Waymo cars drove past stopped school buses, which is illegal; Austin schools counted 19 cases, and Waymo had to recall and update its software ([NPR](https://www.npr.org/2025/12/06/nx-s1-5635614/waymo-school-buses-recall)). This is the same kind of problem as the Tesla crash in Step 5: the system handles normal driving very well, but it can fail in a situation it has rarely seen.
+
+---
+
 ## Step 5 · Failure analysis: Tesla Autopilot, Williston, Florida, May 2016
 
 Source: NTSB, *Highway Accident Report HAR-17/02* (2017), [docs/HAR1702.pdf](docs/HAR1702.pdf)

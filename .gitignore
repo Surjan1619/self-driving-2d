@@ -4,3 +4,6 @@ CLAUDE_CONTEXT.md
 # Python
 __pycache__/
 .venv/
+
+# Personal TODO list (not for submission)
+CHECKLIST.md
